@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mon Calendrier Sport</title>
+  <meta name="theme-color" content="#cfe6f8">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>🏃‍♀️ Mon sport</h1>
+    <p id="today-label" class="subtitle"></p>
+  </header>
+
+  <main>
+    <!-- ===== Écran 1 : Ma semaine ===== -->
+    <section id="view-week" class="view active">
+      <div class="section-head">
+        <h2 id="week-title">Cette semaine</h2>
+        <button id="toggle-edit" class="btn small ghost">✏️ Organiser</button>
+      </div>
+      <p id="week-hint" class="hint hidden">Choisis un sport pour chaque jour (ou « Repos »). C'est enregistré automatiquement.</p>
+      <div id="week-list" class="cards"></div>
+    </section>
+
+    <!-- ===== Écran 2 : Calendrier ===== -->
+    <section id="view-calendar" class="view">
+      <div class="stats" id="stats"></div>
+      <div class="card">
+        <div class="month-nav">
+          <button id="prev-month" class="btn icon ghost" aria-label="Mois précédent">‹</button>
+          <h2 id="month-title"></h2>
+          <button id="next-month" class="btn icon ghost" aria-label="Mois suivant">›</button>
+        </div>
+        <div class="cal-grid cal-head">
+          <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
+        </div>
+        <div id="cal-grid" class="cal-grid"></div>
+      </div>
+      <p class="hint">Astuce : touche un jour passé pour le cocher ou le décocher si tu as oublié.</p>
+    </section>
+
+    <!-- ===== Écran 3 : Bibliothèque ===== -->
+    <section id="view-library" class="view">
+      <div class="section-head">
+        <h2>Mes sports</h2>
+        <button id="add-sport" class="btn small">＋ Ajouter</button>
+      </div>
+      <div id="library-list" class="cards"></div>
+
+      <div class="card backup">
+        <h3>💾 Sauvegarde</h3>
+        <p class="hint">Tes données sont gardées sur ce téléphone. Fais une sauvegarde de temps en temps (utile si tu changes de téléphone).</p>
+        <div class="row">
+          <button id="export-btn" class="btn small ghost">Exporter</button>
+          <label class="btn small ghost">
+            Importer
+            <input id="import-input" type="file" accept="application/json,.json" hidden>
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Barre de navigation en bas -->
+  <nav class="tabbar">
+    <button class="tab active" data-view="week"><span>📅</span>Semaine</button>
+    <button class="tab" data-view="calendar"><span>🗓️</span>Suivi</button>
+    <button class="tab" data-view="library"><span>🎬</span>Mes sports</button>
+  </nav>
+
+  <!-- Fenêtre pour ajouter / modifier un sport -->
+  <dialog id="sport-dialog">
+    <form id="sport-form" method="dialog">
+      <h3 id="dialog-title">Nouveau sport</h3>
+
+      <label>Nom
+        <input name="name" required maxlength="40" placeholder="ex : Yoga du matin">
+      </label>
+
+      <label>Lien de la vidéo
+        <input name="url" type="text" inputmode="url" autocapitalize="off" required placeholder="https://www.youtube.com/...">
+      </label>
+
+      <label>Durée (minutes)
+        <input name="duration" type="number" min="1" max="300" placeholder="20">
+      </label>
+
+      <label>Emoji</label>
+      <div id="emoji-picker" class="emoji-picker"></div>
+      <input type="hidden" name="emoji">
+
+      <div class="row end">
+        <button type="button" id="cancel-dialog" class="btn ghost">Annuler</button>
+        <button type="submit" class="btn">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
