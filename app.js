@@ -1,38 +1,120 @@
 /* =========================================================
    Mon Calendrier Sport — toute la logique de l'application
    Les données sont enregistrées dans le navigateur (localStorage).
+   Les icônes sont dans icons.js.
    ========================================================= */
 
-const STORAGE_KEY = "calendrier-sport-v1";
+const STORAGE_KEY = "calendrier-sport-v2";
+const OLD_STORAGE_KEY = "calendrier-sport-v1";
 const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
-const EMOJIS = ["🧘‍♀️", "🏃‍♀️", "💪", "🤸‍♀️", "🚴‍♀️", "💃", "🥊", "🏋️‍♀️", "🦵", "🍑", "🔥", "🌸", "🐰", "⭐"];
 
-/* ---------- Données ---------- */
+/* =========================================================
+   Données
+   ---------------------------------------------------------
+   {
+     version: 2,
+     sports:    [{ id, name, url, duration, note, icon }],
+     playlists: [{ id, name, icon, items: [idSport, idSport, ...] }],
+     days: {
+       "2026-12-14": [
+         { uid, type: "sport" | "playlist", ref: id, done: true/false,
+           snap: { name, icon } }   // copie du nom/icône, au cas où on supprime le sport
+       ]
+     }
+   }
+   ========================================================= */
 
-// Structure : { sports: [{id, name, url, duration, emoji}],
-//               plan: { "0": idSport ou null, ... "6": ... }   (0 = lundi)
-//               done: { "2026-12-11": {name, emoji} } }
 let data = load();
+
+function emptyData() {
+  return { version: 2, sports: [], playlists: [], days: {} };
+}
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved && saved.sports && saved.plan && saved.done) return saved;
+    if (isV2(saved)) return saved;
+    // Ancienne version de l'appli : on convertit ses données
+    const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
+    if (isV1(old)) {
+      const converted = migrateV1(old);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(converted));
+      return converted;
+    }
   } catch (e) { /* données illisibles : on repart de zéro */ }
-  return { sports: [], plan: {}, done: {} };
+  return emptyData();
+}
+
+function isV2(d) { return d && Array.isArray(d.sports) && Array.isArray(d.playlists) && d.days; }
+function isV1(d) { return d && Array.isArray(d.sports) && d.plan && d.done; }
+
+// Convertit les données de la 1re version (une semaine type + jours faits)
+function migrateV1(old) {
+  const result = emptyData();
+  result.sports = old.sports.map(s => ({
+    id: s.id, name: s.name, url: s.url || "", duration: s.duration || null,
+    note: "", icon: s.emoji || "⭐",
+  }));
+  const byId = id => result.sports.find(s => s.id === id);
+
+  // La semaine type est recopiée sur cette semaine et les 3 suivantes
+  const monday = mondayOf(today());
+  for (let w = 0; w < 4; w++) {
+    for (let i = 0; i < 7; i++) {
+      const sport = byId(old.plan[i]);
+      if (sport) result.days[dateKey(addDays(monday, w * 7 + i))] = [newEntry("sport", sport.id, sport)];
+    }
+  }
+
+  // Les séances déjà faites sont gardées
+  for (const [key, done] of Object.entries(old.done)) {
+    const list = result.days[key] || (result.days[key] = []);
+    const sport = result.sports.find(s => s.name === done.name);
+    const planned = list.find(e => !e.done && sport && e.ref === sport.id);
+    if (planned) planned.done = true;
+    else list.push({ ...newEntry("sport", sport ? sport.id : null, { name: done.name, icon: done.emoji }), done: true });
+  }
+  return result;
 }
 
 function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
-function findSport(id) {
-  return data.sports.find(s => s.id === id) || null;
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function findSport(id) { return data.sports.find(s => s.id === id) || null; }
+function findPlaylist(id) { return data.playlists.find(p => p.id === id) || null; }
+
+function newEntry(type, ref, source) {
+  return { uid: uid(), type, ref, done: false, snap: { name: source.name, icon: source.icon } };
+}
+
+function entriesOf(key) {
+  return data.days[key] || [];
+}
+
+// Donne toutes les infos à afficher pour une séance du planning
+function resolve(entry) {
+  if (entry.type === "playlist") {
+    const pl = findPlaylist(entry.ref);
+    if (pl) {
+      const items = pl.items.map(findSport).filter(Boolean);
+      const duration = items.reduce((sum, s) => sum + (s.duration || 0), 0);
+      return { name: pl.name, icon: pl.icon, items, duration, url: "", note: `${items.length} sport${items.length > 1 ? "s" : ""}` };
+    }
+  } else {
+    const s = findSport(entry.ref);
+    if (s) return { ...s, items: null };
+  }
+  // Sport ou playlist supprimé : on affiche la copie gardée
+  return { name: entry.snap.name, icon: entry.snap.icon, items: null, url: "", note: "", duration: null };
 }
 
 /* ---------- Outils pour les dates ---------- */
 
-// Clé de date au format AAAA-MM-JJ (heure locale)
 function dateKey(d) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -46,13 +128,12 @@ function today() {
   return d;
 }
 
-// Index du jour avec lundi = 0 ... dimanche = 6
-function weekdayIndex(d) {
-  return (d.getDay() + 6) % 7;
-}
+// lundi = 0 ... dimanche = 6
+function weekdayIndex(d) { return (d.getDay() + 6) % 7; }
 
 function mondayOf(d) {
   const m = new Date(d);
+  m.setHours(0, 0, 0, 0);
   m.setDate(m.getDate() - weekdayIndex(m));
   return m;
 }
@@ -61,6 +142,10 @@ function addDays(d, n) {
   const r = new Date(d);
   r.setDate(r.getDate() + n);
   return r;
+}
+
+function formatShort(d) {
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
 /* ---------- Petites aides ---------- */
@@ -81,127 +166,207 @@ function toast(message) {
 
 function normalizeUrl(url) {
   url = url.trim();
+  if (!url) return "";
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
   return url;
 }
 
-/* ---------- Cocher / décocher une séance ---------- */
-
-function toggleDone(date) {
-  const key = dateKey(date);
-  if (data.done[key]) {
-    delete data.done[key];
-    toast("Séance décochée");
-  } else {
-    const sport = findSport(data.plan[weekdayIndex(date)]);
-    data.done[key] = sport
-      ? { name: sport.name, emoji: sport.emoji }
-      : { name: "Sport", emoji: "✅" };
-    const cheers = ["Bravo ! 🎉", "Bien joué ! 💙", "Trop fière de toi ! ✨", "Séance validée ! 💪"];
-    toast(cheers[Math.floor(Math.random() * cheers.length)]);
-  }
-  save();
-  renderAll();
+function metaText(info) {
+  return [info.duration ? info.duration + " min" : "", info.note || ""].filter(Boolean).join(" · ");
 }
 
+function videoButton(url, small) {
+  if (!url) return "";
+  return `<a class="btn ${small ? "tiny" : "small"}" href="${escapeHtml(url)}" target="_blank" rel="noopener">▶️${small ? "" : " Vidéo"}</a>`;
+}
+
+const CHEERS = ["Bravo ! 🎉", "Bien joué ! 💙", "Trop fière de toi ! ✨", "Séance validée ! 💪", "Yes ! 🌟"];
+
 /* =========================================================
-   Écran « Semaine »
+   Écran « Planning »
    ========================================================= */
 
+let weekStart = mondayOf(today());
 let editMode = false;
 
 function renderWeek() {
-  const list = document.getElementById("week-list");
   const t = today();
-  const monday = mondayOf(t);
-  const sunday = addDays(monday, 6);
-  const fmt = { day: "numeric", month: "short" };
+  const sunday = addDays(weekStart, 6);
+  const isCurrentWeek = dateKey(weekStart) === dateKey(mondayOf(t));
 
-  document.getElementById("week-title").textContent =
-    `Semaine du ${monday.toLocaleDateString("fr-FR", fmt)} au ${sunday.toLocaleDateString("fr-FR", fmt)}`;
+  document.getElementById("week-title").textContent = isCurrentWeek
+    ? "Cette semaine"
+    : `Du ${formatShort(weekStart)} au ${formatShort(sunday)}`;
+  document.getElementById("this-week").classList.toggle("hidden", isCurrentWeek);
   document.getElementById("week-hint").classList.toggle("hidden", !editMode);
+  document.getElementById("copy-zone").classList.toggle("hidden", !editMode);
   document.getElementById("toggle-edit").textContent = editMode ? "✔️ Terminé" : "✏️ Organiser";
 
-  if (editMode && data.sports.length === 0) {
-    list.innerHTML = `
-      <div class="card empty">
-        <span class="big">🎬</span>
-        Ajoute d'abord tes vidéos dans l'onglet <b>Mes sports</b>.
-      </div>`;
-    return;
-  }
-
+  const list = document.getElementById("week-list");
   list.innerHTML = "";
+
   for (let i = 0; i < 7; i++) {
-    const date = addDays(monday, i);
+    const date = addDays(weekStart, i);
     const key = dateKey(date);
-    const sport = findSport(data.plan[i]);
+    const entries = entriesOf(key);
     const isToday = key === dateKey(t);
     const isFuture = date > t;
-    const isDone = Boolean(data.done[key]);
+    const allDone = entries.length > 0 && entries.every(e => e.done);
 
     const card = document.createElement("div");
-    card.className = "card day" + (isToday ? " today" : "") + (isDone ? " is-done" : "");
+    card.id = "day-" + key;
+    card.className = "card day" + (isToday ? " today" : "") + (allDone ? " is-done" : "");
 
-    const dayLabel = `${DAY_NAMES[i]} ${date.getDate()}${isToday ? " · aujourd'hui" : ""}`;
-    const emoji = isDone ? "✅" : (sport ? sport.emoji : "😴");
-
-    let middle;
-    if (editMode) {
-      const options = [`<option value="">😴 Repos</option>`]
-        .concat(data.sports.map(s =>
-          `<option value="${s.id}" ${s.id === data.plan[i] ? "selected" : ""}>${escapeHtml(s.emoji)} ${escapeHtml(s.name)}</option>`
-        )).join("");
-      middle = `<select data-day="${i}">${options}</select>`;
-    } else if (sport) {
-      middle = `
-        <div class="day-sport">${escapeHtml(sport.name)}</div>
-        <div class="day-meta">${sport.duration ? sport.duration + " min" : ""}</div>`;
-    } else {
-      middle = `<div class="day-sport">Repos</div><div class="day-meta">Profite bien 🌿</div>`;
-    }
-
-    let actions = "";
-    if (!editMode && sport) {
-      actions = `
-        <div class="day-actions">
-          <a class="btn small" href="${escapeHtml(sport.url)}" target="_blank" rel="noopener">▶️ Vidéo</a>
-          <button class="btn small ${isDone ? "done" : "ghost"}" data-done="${i}" ${isFuture ? "disabled" : ""}>
-            ${isDone ? "✅ Fait" : "Fait ?"}
-          </button>
-        </div>`;
-    }
+    const rows = entries.map(e => entryHtml(e, key, isFuture)).join("");
+    const rest = entries.length === 0
+      ? `<div class="entry rest"><div class="entry-icon">${iconHtml("svg:repos")}</div><div class="entry-info"><div class="entry-name">Repos</div><div class="entry-meta">Profite bien 🌿</div></div></div>`
+      : "";
+    const addBtn = editMode ? `<button class="btn small ghost add-to-day" data-add="${key}">＋ Ajouter</button>` : "";
 
     card.innerHTML = `
-      <div class="day-emoji">${escapeHtml(emoji)}</div>
-      <div class="day-info">
-        <div class="day-name">${dayLabel}</div>
-        ${middle}
+      <div class="day-head">
+        <span class="day-name">${DAY_NAMES[i]} ${date.getDate()}</span>
+        ${isToday ? `<span class="badge">aujourd'hui</span>` : ""}
+        ${allDone ? `<span class="badge done">✅ tout fait</span>` : ""}
       </div>
-      ${actions}`;
+      ${rows}${rest}${addBtn}`;
     list.appendChild(card);
   }
 }
 
-document.getElementById("week-list").addEventListener("change", e => {
-  if (e.target.matches("select[data-day]")) {
-    data.plan[e.target.dataset.day] = e.target.value || null;
-    save();
-    renderAll();
-    toast("Enregistré ✔️");
+function entryHtml(entry, key, isFuture) {
+  const info = resolve(entry);
+  let actions;
+  if (editMode) {
+    actions = `<button class="btn tiny ghost" data-remove="${entry.uid}" data-key="${key}" aria-label="Retirer">✕</button>`;
+  } else {
+    actions = `
+      ${videoButton(info.url)}
+      <button class="check ${entry.done ? "on" : ""}" data-toggle="${entry.uid}" data-key="${key}"
+        ${isFuture ? "disabled" : ""} aria-label="Marquer comme fait">${entry.done ? "✓" : ""}</button>`;
   }
-});
+
+  // Pour une playlist : la liste de ses sports, chacun avec sa vidéo
+  let sub = "";
+  if (info.items && !editMode) {
+    sub = `<ol class="sub">${info.items.map(s => `
+      <li>
+        <span class="sub-icon">${iconHtml(s.icon)}</span>
+        <span class="sub-name">${escapeHtml(s.name)}${s.duration ? ` <small>${s.duration} min</small>` : ""}</span>
+        ${videoButton(s.url, true)}
+      </li>`).join("")}</ol>`;
+  }
+
+  return `
+    <div class="entry ${entry.done ? "done" : ""} ${info.items ? "is-playlist" : ""}">
+      <div class="entry-icon">${iconHtml(info.icon)}</div>
+      <div class="entry-info">
+        <div class="entry-name">${escapeHtml(info.name)}</div>
+        <div class="entry-meta">${escapeHtml(metaText(info))}</div>
+      </div>
+      <div class="entry-actions">${actions}</div>
+    </div>${sub}`;
+}
 
 document.getElementById("week-list").addEventListener("click", e => {
-  const btn = e.target.closest("button[data-done]");
-  if (!btn) return;
-  const date = addDays(mondayOf(today()), Number(btn.dataset.done));
-  toggleDone(date);
+  const toggle = e.target.closest("[data-toggle]");
+  const remove = e.target.closest("[data-remove]");
+  const add = e.target.closest("[data-add]");
+
+  if (toggle) {
+    const entry = entriesOf(toggle.dataset.key).find(x => x.uid === toggle.dataset.toggle);
+    if (!entry) return;
+    entry.done = !entry.done;
+    const info = resolve(entry);
+    entry.snap = { name: info.name, icon: info.icon };
+    save();
+    renderAll();
+    toast(entry.done ? CHEERS[Math.floor(Math.random() * CHEERS.length)] : "Séance décochée");
+  }
+
+  if (remove) {
+    const key = remove.dataset.key;
+    data.days[key] = entriesOf(key).filter(x => x.uid !== remove.dataset.remove);
+    if (data.days[key].length === 0) delete data.days[key];
+    save();
+    renderAll();
+  }
+
+  if (add) openPicker(add.dataset.add);
 });
 
 document.getElementById("toggle-edit").addEventListener("click", () => {
   editMode = !editMode;
   renderWeek();
+});
+
+document.getElementById("prev-week").addEventListener("click", () => { weekStart = addDays(weekStart, -7); renderWeek(); });
+document.getElementById("next-week").addEventListener("click", () => { weekStart = addDays(weekStart, 7); renderWeek(); });
+document.getElementById("this-week").addEventListener("click", () => { weekStart = mondayOf(today()); renderWeek(); });
+
+// Copier toute la semaine affichée sur la semaine suivante
+document.getElementById("copy-week").addEventListener("click", () => {
+  const hasSomething = [0, 1, 2, 3, 4, 5, 6].some(i => entriesOf(dateKey(addDays(weekStart, i))).length);
+  if (!hasSomething) { toast("Cette semaine est vide"); return; }
+
+  const nextHasSomething = [7, 8, 9, 10, 11, 12, 13].some(i => entriesOf(dateKey(addDays(weekStart, i))).length);
+  if (nextHasSomething && !confirm("La semaine suivante a déjà des séances. Les remplacer ?")) return;
+
+  for (let i = 0; i < 7; i++) {
+    const src = entriesOf(dateKey(addDays(weekStart, i)));
+    const dstKey = dateKey(addDays(weekStart, i + 7));
+    if (src.length) {
+      data.days[dstKey] = src.map(e => ({ ...e, uid: uid(), done: false, snap: { ...e.snap } }));
+    } else {
+      delete data.days[dstKey];
+    }
+  }
+  save();
+  weekStart = addDays(weekStart, 7);
+  renderAll();
+  toast("Semaine copiée 📋");
+});
+
+/* ---------- Fenêtre « Ajouter à un jour » ---------- */
+
+const pickDialog = document.getElementById("pick-dialog");
+let pickKey = null;
+
+function openPicker(key) {
+  pickKey = key;
+  const [y, m, d] = key.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  document.getElementById("pick-title").textContent =
+    "Ajouter au " + date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+
+  const list = document.getElementById("pick-list");
+  if (data.sports.length === 0 && data.playlists.length === 0) {
+    list.innerHTML = `<p class="hint">Ta bibliothèque est vide : ajoute d'abord des sports dans l'onglet <b>Mes sports</b>.</p>`;
+  } else {
+    const choice = (type, item, meta) => `
+      <button class="choice" data-type="${type}" data-id="${item.id}">
+        <span class="entry-icon">${iconHtml(item.icon)}</span>
+        <span class="choice-text"><b>${escapeHtml(item.name)}</b><small>${escapeHtml(meta)}</small></span>
+      </button>`;
+    list.innerHTML =
+      (data.playlists.length ? `<p class="group-label">Playlists</p>` : "") +
+      data.playlists.map(p => choice("playlist", p, resolve({ type: "playlist", ref: p.id, snap: p }).note)).join("") +
+      (data.sports.length ? `<p class="group-label">Sports</p>` : "") +
+      data.sports.map(s => choice("sport", s, metaText(s) || (s.url ? "vidéo" : ""))).join("");
+  }
+  pickDialog.showModal();
+}
+
+document.getElementById("pick-list").addEventListener("click", e => {
+  const btn = e.target.closest(".choice");
+  if (!btn) return;
+  const source = btn.dataset.type === "playlist" ? findPlaylist(btn.dataset.id) : findSport(btn.dataset.id);
+  if (!source) return;
+  (data.days[pickKey] || (data.days[pickKey] = [])).push(newEntry(btn.dataset.type, source.id, source));
+  save();
+  pickDialog.close();
+  renderAll();
+  toast(`${source.name} ajouté ✔️`);
 });
 
 /* =========================================================
@@ -221,7 +386,6 @@ function renderCalendar() {
   const grid = document.getElementById("cal-grid");
   grid.innerHTML = "";
 
-  // Cases vides avant le 1er du mois
   const first = new Date(year, month, 1);
   for (let i = 0; i < weekdayIndex(first); i++) {
     const empty = document.createElement("div");
@@ -233,18 +397,23 @@ function renderCalendar() {
   for (let d = 1; d <= daysInMonth; d++) {
     const date = new Date(year, month, d);
     const key = dateKey(date);
-    const done = data.done[key];
-    const isFuture = date > t;
+    const entries = entriesOf(key);
+    const done = entries.filter(e => e.done);
+    const planned = entries.length - done.length;
+
+    const icons = done.slice(0, 2).map(e => `<span class="mini">${iconHtml(resolve(e).icon)}</span>`).join("")
+      + (done.length > 2 ? `<span class="more">+${done.length - 2}</span>` : "");
 
     const cell = document.createElement("button");
     cell.className = "cal-day"
-      + (done ? " done" : "")
+      + (done.length ? " done" : "")
       + (key === dateKey(t) ? " today" : "")
-      + (isFuture ? " future" : "");
-    cell.innerHTML = `<span>${d}</span>${done ? `<span class="em">${escapeHtml(done.emoji)}</span>` : ""}`;
-    if (done) cell.title = done.name;
-    if (!isFuture) cell.addEventListener("click", () => toggleDone(date));
-    else cell.disabled = true;
+      + (date > t ? " future" : "");
+    cell.innerHTML = `
+      <span class="num">${d}</span>
+      <span class="minis">${icons}</span>
+      ${planned ? `<i class="dot planned"></i>` : ""}`;
+    cell.addEventListener("click", () => goToDay(date));
     grid.appendChild(cell);
   }
 
@@ -252,25 +421,39 @@ function renderCalendar() {
 }
 
 function renderStats() {
-  const t = today();
-  const keys = Object.keys(data.done);
-
-  // Séances du mois affiché
-  const prefix = dateKey(shownMonth).slice(0, 7);
-  const monthCount = keys.filter(k => k.startsWith(prefix)).length;
-
-  // Cette semaine : faites / prévues
-  const monday = mondayOf(t);
-  let weekDone = 0, weekPlanned = 0;
+  const monday = mondayOf(today());
+  let weekDone = 0, weekTotal = 0;
   for (let i = 0; i < 7; i++) {
-    if (data.plan[i] && findSport(data.plan[i])) weekPlanned++;
-    if (data.done[dateKey(addDays(monday, i))]) weekDone++;
+    const entries = entriesOf(dateKey(addDays(monday, i)));
+    weekTotal += entries.length;
+    weekDone += entries.filter(e => e.done).length;
+  }
+
+  const prefix = dateKey(shownMonth).slice(0, 7);
+  let monthDone = 0, total = 0;
+  for (const [key, entries] of Object.entries(data.days)) {
+    const n = entries.filter(e => e.done).length;
+    total += n;
+    if (key.startsWith(prefix)) monthDone += n;
   }
 
   document.getElementById("stats").innerHTML = `
-    <div class="stat"><b>${weekDone}/${weekPlanned}</b><span>cette semaine</span></div>
-    <div class="stat"><b>${monthCount}</b><span>ce mois-ci</span></div>
-    <div class="stat"><b>${keys.length}</b><span>au total</span></div>`;
+    <div class="stat"><b>${weekDone}/${weekTotal}</b><span>cette semaine</span></div>
+    <div class="stat"><b>${monthDone}</b><span>${shownMonth.toLocaleDateString("fr-FR", { month: "long" })}</span></div>
+    <div class="stat"><b>${total}</b><span>au total</span></div>`;
+}
+
+// Ouvre le planning sur la semaine du jour touché dans le calendrier
+function goToDay(date) {
+  weekStart = mondayOf(date);
+  showView("week");
+  renderWeek();
+  const card = document.getElementById("day-" + dateKey(date));
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("flash");
+    setTimeout(() => card.classList.remove("flash"), 1200);
+  }
 }
 
 document.getElementById("prev-month").addEventListener("click", () => {
@@ -283,108 +466,255 @@ document.getElementById("next-month").addEventListener("click", () => {
 });
 
 /* =========================================================
-   Écran « Mes sports » (bibliothèque)
+   Écran « Mes sports » : playlists + sports
    ========================================================= */
 
 function renderLibrary() {
-  const list = document.getElementById("library-list");
+  // --- Playlists ---
+  const plList = document.getElementById("playlist-list");
+  if (data.playlists.length === 0) {
+    plList.innerHTML = `<div class="card empty small-empty">Regroupe plusieurs sports dans une playlist (ex : « Échauffement + Pilates + Étirements »).</div>`;
+  } else {
+    plList.innerHTML = data.playlists.map(p => {
+      const info = resolve({ type: "playlist", ref: p.id, snap: p });
+      return `
+        <div class="card lib-item">
+          <div class="entry-icon">${iconHtml(p.icon)}</div>
+          <div class="entry-info">
+            <div class="entry-name">${escapeHtml(p.name)}</div>
+            <div class="entry-meta">${escapeHtml(metaText(info))}</div>
+            <div class="entry-meta">${info.items.map(s => escapeHtml(s.name)).join(" → ")}</div>
+          </div>
+          <div class="entry-actions col">
+            <button class="btn tiny ghost" data-edit-playlist="${p.id}">Modifier</button>
+            <button class="btn tiny ghost" data-delete-playlist="${p.id}">Supprimer</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
 
+  // --- Sports ---
+  const list = document.getElementById("library-list");
   if (data.sports.length === 0) {
     list.innerHTML = `
       <div class="card empty">
         <span class="big">🎬</span>
         Aucun sport pour l'instant.<br>
-        Touche <b>＋ Ajouter</b> et colle le lien d'une vidéo que tu aimes !
+        Touche <b>＋ Sport</b> pour ajouter une vidéo, ou un sport sans vidéo (natation, course…).
       </div>`;
     return;
   }
-
   list.innerHTML = data.sports.map(s => `
-    <div class="card sport">
-      <div class="day-emoji">${escapeHtml(s.emoji)}</div>
-      <div class="day-info">
-        <div class="day-sport">${escapeHtml(s.name)}</div>
-        <div class="day-meta">${s.duration ? s.duration + " min · " : ""}<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">voir la vidéo</a></div>
+    <div class="card lib-item">
+      <div class="entry-icon">${iconHtml(s.icon)}</div>
+      <div class="entry-info">
+        <div class="entry-name">${escapeHtml(s.name)}</div>
+        <div class="entry-meta">
+          ${escapeHtml(metaText(s))}${metaText(s) ? " · " : ""}${s.url
+            ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">voir la vidéo</a>`
+            : "sans vidéo"}
+        </div>
       </div>
-      <div class="day-actions">
-        <button class="btn small ghost" data-edit="${s.id}">Modifier</button>
-        <button class="btn small ghost" data-delete="${s.id}">Supprimer</button>
+      <div class="entry-actions col">
+        <button class="btn tiny ghost" data-edit-sport="${s.id}">Modifier</button>
+        <button class="btn tiny ghost" data-delete-sport="${s.id}">Supprimer</button>
       </div>
     </div>`).join("");
 }
 
-document.getElementById("library-list").addEventListener("click", e => {
-  const editBtn = e.target.closest("[data-edit]");
-  const delBtn = e.target.closest("[data-delete]");
-  if (editBtn) openDialog(findSport(editBtn.dataset.edit));
-  if (delBtn) {
-    const sport = findSport(delBtn.dataset.delete);
-    if (sport && confirm(`Supprimer « ${sport.name} » ?`)) {
+// Retire des séances futures (non faites) un sport ou une playlist supprimé
+function removeFromPlanning(type, id) {
+  for (const key of Object.keys(data.days)) {
+    data.days[key] = data.days[key].filter(e => e.done || !(e.type === type && e.ref === id));
+    if (data.days[key].length === 0) delete data.days[key];
+  }
+}
+
+document.getElementById("view-library").addEventListener("click", e => {
+  const t = e.target.closest("button");
+  if (!t) return;
+
+  if (t.dataset.editSport) openSportDialog(findSport(t.dataset.editSport));
+  if (t.dataset.editPlaylist) openPlaylistDialog(findPlaylist(t.dataset.editPlaylist));
+
+  if (t.dataset.deleteSport) {
+    const sport = findSport(t.dataset.deleteSport);
+    if (sport && confirm(`Supprimer « ${sport.name} » ?\nIl sera aussi retiré des playlists et des séances prévues (les séances déjà faites restent).`)) {
       data.sports = data.sports.filter(s => s.id !== sport.id);
-      // On retire aussi ce sport du planning de la semaine
-      for (const day in data.plan) if (data.plan[day] === sport.id) data.plan[day] = null;
+      data.playlists.forEach(p => { p.items = p.items.filter(id => id !== sport.id); });
+      removeFromPlanning("sport", sport.id);
       save();
       renderAll();
       toast("Sport supprimé");
     }
   }
+
+  if (t.dataset.deletePlaylist) {
+    const pl = findPlaylist(t.dataset.deletePlaylist);
+    if (pl && confirm(`Supprimer la playlist « ${pl.name} » ?\nLes sports qu'elle contient sont gardés.`)) {
+      data.playlists = data.playlists.filter(p => p.id !== pl.id);
+      removeFromPlanning("playlist", pl.id);
+      save();
+      renderAll();
+      toast("Playlist supprimée");
+    }
+  }
 });
 
-/* ---------- Fenêtre ajout / modification ---------- */
+/* ---------- Sélecteur d'icônes (utilisé dans les 2 fenêtres) ---------- */
 
-const dialog = document.getElementById("sport-dialog");
-const form = document.getElementById("sport-form");
-const picker = document.getElementById("emoji-picker");
-let editingId = null;
-
-// Accès aux champs du formulaire par leur nom
-const field = name => form.elements[name];
-
-function selectEmoji(emoji) {
-  field("emoji").value = emoji;
-  picker.querySelectorAll("button").forEach(b =>
-    b.classList.toggle("selected", b.dataset.emoji === emoji));
+function setupIconPicker(form) {
+  const picker = form.querySelector(".icon-picker");
+  const input = form.elements["icon"];
+  picker.innerHTML = ICON_CHOICES.map(ic => `<button type="button" data-icon="${ic}">${iconHtml(ic)}</button>`).join("");
+  picker.addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (b) selectIcon(form, b.dataset.icon);
+  });
+  return input;
 }
 
-picker.innerHTML = EMOJIS.map(e => `<button type="button" data-emoji="${e}">${e}</button>`).join("");
-picker.addEventListener("click", e => {
-  const b = e.target.closest("button");
-  if (b) selectEmoji(b.dataset.emoji);
-});
-
-function openDialog(sport) {
-  editingId = sport ? sport.id : null;
-  document.getElementById("dialog-title").textContent = sport ? "Modifier le sport" : "Nouveau sport";
-  field("name").value = sport ? sport.name : "";
-  field("url").value = sport ? sport.url : "";
-  field("duration").value = sport && sport.duration ? sport.duration : "";
-  selectEmoji(sport ? sport.emoji : EMOJIS[0]);
-  dialog.showModal();
+function selectIcon(form, icon) {
+  form.elements["icon"].value = icon;
+  form.querySelectorAll(".icon-picker button").forEach(b =>
+    b.classList.toggle("selected", b.dataset.icon === icon));
 }
 
-document.getElementById("add-sport").addEventListener("click", () => openDialog(null));
-document.getElementById("cancel-dialog").addEventListener("click", () => dialog.close());
+/* ---------- Fenêtre sport ---------- */
 
-form.addEventListener("submit", e => {
+const sportDialog = document.getElementById("sport-dialog");
+const sportForm = document.getElementById("sport-form");
+const sf = name => sportForm.elements[name];
+let editingSportId = null;
+setupIconPicker(sportForm);
+
+function openSportDialog(sport) {
+  editingSportId = sport ? sport.id : null;
+  document.getElementById("sport-dialog-title").textContent = sport ? "Modifier le sport" : "Nouveau sport";
+  sf("name").value = sport ? sport.name : "";
+  sf("url").value = sport ? sport.url : "";
+  sf("duration").value = sport && sport.duration ? sport.duration : "";
+  sf("note").value = sport ? sport.note || "" : "";
+  selectIcon(sportForm, sport ? sport.icon : "svg:pilates");
+  sportDialog.showModal();
+}
+
+document.getElementById("add-sport").addEventListener("click", () => openSportDialog(null));
+
+sportForm.addEventListener("submit", e => {
   e.preventDefault();
   const values = {
-    name: field("name").value.trim(),
-    url: normalizeUrl(field("url").value),
-    duration: field("duration").value ? Number(field("duration").value) : null,
-    emoji: field("emoji").value || EMOJIS[0],
+    name: sf("name").value.trim(),
+    url: normalizeUrl(sf("url").value),
+    duration: sf("duration").value ? Number(sf("duration").value) : null,
+    note: sf("note").value.trim(),
+    icon: sf("icon").value || "svg:pilates",
   };
   if (!values.name) return;
 
-  if (editingId) {
-    Object.assign(findSport(editingId), values);
+  if (editingSportId) {
+    Object.assign(findSport(editingSportId), values);
     toast("Sport modifié ✔️");
   } else {
-    data.sports.push({ id: Date.now().toString(36), ...values });
+    data.sports.push({ id: uid(), ...values });
     toast("Sport ajouté 🎉");
   }
   save();
-  dialog.close();
+  sportDialog.close();
   renderAll();
+});
+
+/* ---------- Fenêtre playlist ---------- */
+
+const playlistDialog = document.getElementById("playlist-dialog");
+const playlistForm = document.getElementById("playlist-form");
+let editingPlaylistId = null;
+let draftItems = [];   // la liste des sports en cours de modification
+setupIconPicker(playlistForm);
+
+function renderDraftItems() {
+  const box = document.getElementById("playlist-items");
+  if (draftItems.length === 0) {
+    box.innerHTML = `<p class="hint">Vide pour l'instant.</p>`;
+  } else {
+    box.innerHTML = draftItems.map((id, i) => {
+      const s = findSport(id);
+      return `
+        <div class="pl-row">
+          <span class="pl-num">${i + 1}</span>
+          <span class="sub-icon">${iconHtml(s.icon)}</span>
+          <span class="pl-name">${escapeHtml(s.name)}</span>
+          <button type="button" class="btn tiny ghost" data-move="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button>
+          <button type="button" class="btn tiny ghost" data-move="${i}" data-dir="1" ${i === draftItems.length - 1 ? "disabled" : ""} aria-label="Descendre">↓</button>
+          <button type="button" class="btn tiny ghost" data-drop="${i}" aria-label="Retirer">✕</button>
+        </div>`;
+    }).join("");
+  }
+}
+
+function openPlaylistDialog(pl) {
+  editingPlaylistId = pl ? pl.id : null;
+  document.getElementById("playlist-dialog-title").textContent = pl ? "Modifier la playlist" : "Nouvelle playlist";
+  playlistForm.elements["name"].value = pl ? pl.name : "";
+  selectIcon(playlistForm, pl ? pl.icon : "svg:playlist");
+  draftItems = pl ? pl.items.filter(findSport) : [];
+
+  document.getElementById("playlist-choices").innerHTML = data.sports.length
+    ? data.sports.map(s => `
+        <button type="button" class="chip" data-pick="${s.id}">
+          <span class="sub-icon">${iconHtml(s.icon)}</span>${escapeHtml(s.name)}
+        </button>`).join("")
+    : `<p class="hint">Ajoute d'abord des sports dans « Mes sports ».</p>`;
+
+  renderDraftItems();
+  playlistDialog.showModal();
+}
+
+document.getElementById("add-playlist").addEventListener("click", () => openPlaylistDialog(null));
+
+document.getElementById("playlist-choices").addEventListener("click", e => {
+  const b = e.target.closest("[data-pick]");
+  if (!b) return;
+  draftItems.push(b.dataset.pick);
+  renderDraftItems();
+});
+
+document.getElementById("playlist-items").addEventListener("click", e => {
+  const move = e.target.closest("[data-move]");
+  const drop = e.target.closest("[data-drop]");
+  if (move) {
+    const i = Number(move.dataset.move), j = i + Number(move.dataset.dir);
+    [draftItems[i], draftItems[j]] = [draftItems[j], draftItems[i]];
+  }
+  if (drop) draftItems.splice(Number(drop.dataset.drop), 1);
+  renderDraftItems();
+});
+
+playlistForm.addEventListener("submit", e => {
+  e.preventDefault();
+  const name = playlistForm.elements["name"].value.trim();
+  if (!name) return;
+  if (draftItems.length === 0) { toast("Ajoute au moins un sport"); return; }
+  const values = { name, icon: playlistForm.elements["icon"].value || "svg:playlist", items: [...draftItems] };
+
+  if (editingPlaylistId) {
+    Object.assign(findPlaylist(editingPlaylistId), values);
+    toast("Playlist modifiée ✔️");
+  } else {
+    data.playlists.push({ id: uid(), ...values });
+    toast("Playlist créée 🎶");
+  }
+  save();
+  playlistDialog.close();
+  renderAll();
+});
+
+/* ---------- Fermeture des fenêtres ---------- */
+
+document.querySelectorAll("dialog").forEach(dlg => {
+  dlg.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => dlg.close()));
+  // Toucher en dehors de la fenêtre la ferme aussi
+  dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
 });
 
 /* ---------- Sauvegarde : exporter / importer ---------- */
@@ -403,8 +733,9 @@ document.getElementById("import-input").addEventListener("change", async e => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    const imported = JSON.parse(await file.text());
-    if (!imported.sports || !imported.plan || !imported.done) throw new Error();
+    let imported = JSON.parse(await file.text());
+    if (isV1(imported)) imported = migrateV1(imported);
+    if (!isV2(imported)) throw new Error();
     if (confirm("Remplacer tes données actuelles par cette sauvegarde ?")) {
       data = imported;
       save();
@@ -421,13 +752,14 @@ document.getElementById("import-input").addEventListener("change", async e => {
    Navigation entre les onglets
    ========================================================= */
 
+function showView(name) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.view === name));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+  window.scrollTo(0, 0);
+}
+
 document.querySelectorAll(".tab").forEach(tab => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t === tab));
-    document.querySelectorAll(".view").forEach(v =>
-      v.classList.toggle("active", v.id === "view-" + tab.dataset.view));
-    window.scrollTo(0, 0);
-  });
+  tab.addEventListener("click", () => showView(tab.dataset.view));
 });
 
 /* =========================================================
@@ -440,18 +772,23 @@ function renderAll() {
   renderLibrary();
 }
 
-document.getElementById("today-label").textContent =
-  new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+function updateTodayLabel() {
+  document.getElementById("today-label").textContent =
+    new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+}
 
 // Si on revient sur l'appli un autre jour, on rafraîchit l'affichage
+let lastDay = dateKey(today());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
-    document.getElementById("today-label").textContent =
-      new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  if (!document.hidden && dateKey(today()) !== lastDay) {
+    lastDay = dateKey(today());
+    weekStart = mondayOf(today());
+    updateTodayLabel();
     renderAll();
   }
 });
 
+updateTodayLabel();
 renderAll();
 
 // Permet à l'appli de s'installer et de marcher hors connexion

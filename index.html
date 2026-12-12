@@ -17,17 +17,30 @@
   </header>
 
   <main>
-    <!-- ===== Écran 1 : Ma semaine ===== -->
+    <!-- ===== Écran 1 : Planning (semaine par semaine) ===== -->
     <section id="view-week" class="view active">
-      <div class="section-head">
-        <h2 id="week-title">Cette semaine</h2>
+      <div class="week-nav">
+        <button id="prev-week" class="btn icon ghost" aria-label="Semaine précédente">‹</button>
+        <div class="week-nav-title">
+          <h2 id="week-title"></h2>
+          <button id="this-week" class="link-btn hidden">↩︎ Revenir à cette semaine</button>
+        </div>
+        <button id="next-week" class="btn icon ghost" aria-label="Semaine suivante">›</button>
+      </div>
+
+      <div class="row center">
         <button id="toggle-edit" class="btn small ghost">✏️ Organiser</button>
       </div>
-      <p id="week-hint" class="hint hidden">Choisis un sport pour chaque jour (ou « Repos »). C'est enregistré automatiquement.</p>
+      <p id="week-hint" class="hint hidden">Touche « ＋ Ajouter » sur un jour pour y mettre un sport ou une playlist. ✕ pour retirer. Tout est enregistré automatiquement.</p>
+
       <div id="week-list" class="cards"></div>
+
+      <div id="copy-zone" class="row center hidden">
+        <button id="copy-week" class="btn small ghost">📋 Copier cette semaine sur la suivante</button>
+      </div>
     </section>
 
-    <!-- ===== Écran 2 : Calendrier ===== -->
+    <!-- ===== Écran 2 : Suivi (calendrier) ===== -->
     <section id="view-calendar" class="view">
       <div class="stats" id="stats"></div>
       <div class="card">
@@ -40,15 +53,25 @@
           <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
         </div>
         <div id="cal-grid" class="cal-grid"></div>
+        <div class="legend">
+          <span><i class="dot done"></i> fait</span>
+          <span><i class="dot planned"></i> prévu</span>
+        </div>
       </div>
-      <p class="hint">Astuce : touche un jour passé pour le cocher ou le décocher si tu as oublié.</p>
+      <p class="hint">Touche un jour pour ouvrir sa semaine : tu peux y cocher une séance oubliée ou organiser à l'avance.</p>
     </section>
 
     <!-- ===== Écran 3 : Bibliothèque ===== -->
     <section id="view-library" class="view">
       <div class="section-head">
+        <h2>Mes playlists</h2>
+        <button id="add-playlist" class="btn small">＋ Playlist</button>
+      </div>
+      <div id="playlist-list" class="cards"></div>
+
+      <div class="section-head spaced">
         <h2>Mes sports</h2>
-        <button id="add-sport" class="btn small">＋ Ajouter</button>
+        <button id="add-sport" class="btn small">＋ Sport</button>
       </div>
       <div id="library-list" class="cards"></div>
 
@@ -68,41 +91,81 @@
 
   <!-- Barre de navigation en bas -->
   <nav class="tabbar">
-    <button class="tab active" data-view="week"><span>📅</span>Semaine</button>
+    <button class="tab active" data-view="week"><span>📅</span>Planning</button>
     <button class="tab" data-view="calendar"><span>🗓️</span>Suivi</button>
     <button class="tab" data-view="library"><span>🎬</span>Mes sports</button>
   </nav>
 
-  <!-- Fenêtre pour ajouter / modifier un sport -->
+  <!-- Fenêtre : ajouter / modifier un sport -->
   <dialog id="sport-dialog">
     <form id="sport-form" method="dialog">
-      <h3 id="dialog-title">Nouveau sport</h3>
+      <h3 id="sport-dialog-title">Nouveau sport</h3>
 
       <label>Nom
-        <input name="name" required maxlength="40" placeholder="ex : Yoga du matin">
+        <input name="name" required maxlength="40" placeholder="ex : Pilates du matin, Natation…">
       </label>
 
-      <label>Lien de la vidéo
-        <input name="url" type="text" inputmode="url" autocapitalize="off" required placeholder="https://www.youtube.com/...">
+      <label>Lien de la vidéo <span class="optional">(facultatif)</span>
+        <input name="url" type="text" inputmode="url" autocapitalize="off" placeholder="https://www.youtube.com/...">
       </label>
 
-      <label>Durée (minutes)
-        <input name="duration" type="number" min="1" max="300" placeholder="20">
+      <label>Durée en minutes <span class="optional">(facultatif)</span>
+        <input name="duration" type="number" min="1" max="600" placeholder="20">
       </label>
 
-      <label>Emoji</label>
-      <div id="emoji-picker" class="emoji-picker"></div>
-      <input type="hidden" name="emoji">
+      <label>Note <span class="optional">(facultatif)</span>
+        <input name="note" maxlength="80" placeholder="ex : 30 longueurs, piscine municipale">
+      </label>
+
+      <label>Icône</label>
+      <div class="icon-picker" data-for="sport"></div>
+      <input type="hidden" name="icon">
 
       <div class="row end">
-        <button type="button" id="cancel-dialog" class="btn ghost">Annuler</button>
+        <button type="button" class="btn ghost" data-close>Annuler</button>
         <button type="submit" class="btn">Enregistrer</button>
       </div>
     </form>
   </dialog>
 
+  <!-- Fenêtre : créer / modifier une playlist -->
+  <dialog id="playlist-dialog">
+    <form id="playlist-form" method="dialog">
+      <h3 id="playlist-dialog-title">Nouvelle playlist</h3>
+
+      <label>Nom
+        <input name="name" required maxlength="40" placeholder="ex : Routine du dimanche">
+      </label>
+
+      <label>Icône</label>
+      <div class="icon-picker" data-for="playlist"></div>
+      <input type="hidden" name="icon">
+
+      <label>Contenu de la playlist</label>
+      <div id="playlist-items" class="pl-items"></div>
+
+      <label>Touche un sport pour l'ajouter</label>
+      <div id="playlist-choices" class="choices"></div>
+
+      <div class="row end">
+        <button type="button" class="btn ghost" data-close>Annuler</button>
+        <button type="submit" class="btn">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenêtre : choisir quoi ajouter à un jour -->
+  <dialog id="pick-dialog">
+    <h3 id="pick-title">Ajouter</h3>
+    <div id="pick-list" class="choices big"></div>
+    <div class="row end">
+      <button type="button" class="btn ghost" data-close>Fermer</button>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast"></div>
 
+  <script src="icons.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
