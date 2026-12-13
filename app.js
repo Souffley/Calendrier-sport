@@ -199,7 +199,6 @@ function renderWeek() {
     : `Du ${formatShort(weekStart)} au ${formatShort(sunday)}`;
   document.getElementById("this-week").classList.toggle("hidden", isCurrentWeek);
   document.getElementById("week-hint").classList.toggle("hidden", !editMode);
-  document.getElementById("copy-zone").classList.toggle("hidden", !editMode);
   document.getElementById("toggle-edit").textContent = editMode ? "✔️ Terminé" : "✏️ Organiser";
 
   const list = document.getElementById("week-list");
@@ -309,8 +308,11 @@ document.getElementById("copy-week").addEventListener("click", () => {
   const hasSomething = [0, 1, 2, 3, 4, 5, 6].some(i => entriesOf(dateKey(addDays(weekStart, i))).length);
   if (!hasSomething) { toast("Cette semaine est vide"); return; }
 
+  const nextStart = addDays(weekStart, 7);
   const nextHasSomething = [7, 8, 9, 10, 11, 12, 13].some(i => entriesOf(dateKey(addDays(weekStart, i))).length);
-  if (nextHasSomething && !confirm("La semaine suivante a déjà des séances. Les remplacer ?")) return;
+  const question = `Copier ce planning sur la semaine du ${formatShort(nextStart)} au ${formatShort(addDays(nextStart, 6))} ?`
+    + (nextHasSomething ? "\n\n⚠️ Cette semaine-là a déjà des séances : elles seront remplacées." : "");
+  if (!confirm(question)) return;
 
   for (let i = 0; i < 7; i++) {
     const src = entriesOf(dateKey(addDays(weekStart, i)));

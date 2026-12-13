@@ -4,7 +4,7 @@ Petite application pour organiser mes séances de sport de la semaine (vidéos i
 
 ## Les 3 écrans
 - **📅 Planning** : semaine par semaine (‹ ›), avec plusieurs séances possibles par jour, un bouton ▶️ pour la vidéo et un rond à cocher.
-  Le bouton **✏️ Organiser** permet d'ajouter / retirer des séances, et de copier une semaine sur la suivante.
+  Le bouton **✏️ Organiser** permet d'ajouter / retirer des séances. Le bouton **📋 Copier** recopie la semaine affichée sur la suivante.
 - **🗓️ Suivi** : le calendrier du mois (séances faites et prévues) et quelques statistiques. Toucher un jour ouvre sa semaine.
 - **🎬 Mes sports** : mes playlists et mes sports (avec ou sans vidéo) + sauvegarde.
 

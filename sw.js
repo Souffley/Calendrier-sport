@@ -1,6 +1,6 @@
 // Service worker : garde une copie de l'appli pour qu'elle s'ouvre même sans internet.
 // Quand tu modifies l'appli, change le numéro de version ci-dessous.
-const CACHE = "calendrier-sport-v2";
+const CACHE = "calendrier-sport-v3";
 const FILES = ["./", "index.html", "style.css", "app.js", "icons.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", event => {
