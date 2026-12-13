@@ -6,6 +6,7 @@
 
 const STORAGE_KEY = "calendrier-sport-v2";
 const OLD_STORAGE_KEY = "calendrier-sport-v1";
+const BACKUP_KEY = "calendrier-sport-secours";   // copie de secours automatique
 const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 
 /* =========================================================
@@ -30,12 +31,26 @@ function emptyData() {
   return { version: 2, sports: [], playlists: [], days: {} };
 }
 
+function readJson(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+}
+
+function isEmpty(d) {
+  return !d || (d.sports.length === 0 && d.playlists.length === 0 && Object.keys(d.days).length === 0);
+}
+
 function load() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const saved = readJson(STORAGE_KEY);
     if (isV2(saved)) return saved;
+    // Données abîmées ou absentes : on essaie la copie de secours automatique
+    const backup = readJson(BACKUP_KEY);
+    if (backup && isV2(backup.data) && !isEmpty(backup.data)) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(backup.data));
+      return backup.data;
+    }
     // Ancienne version de l'appli : on convertit ses données
-    const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
+    const old = readJson(OLD_STORAGE_KEY);
     if (isV1(old)) {
       const converted = migrateV1(old);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(converted));
@@ -79,6 +94,14 @@ function migrateV1(old) {
 
 function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+// Copie de secours : au plus une fois par jour, on garde une copie des données (si elles ne sont pas vides)
+function autoBackup() {
+  if (isEmpty(data)) return;
+  const backup = readJson(BACKUP_KEY);
+  if (backup && backup.date === dateKey(today())) return;
+  localStorage.setItem(BACKUP_KEY, JSON.stringify({ date: dateKey(today()), data }));
 }
 
 function uid() {
@@ -768,11 +791,52 @@ document.querySelectorAll(".tab").forEach(tab => {
    Démarrage
    ========================================================= */
 
+// Chaque écran est dessiné séparément : si l'un a un problème, les autres s'affichent quand même
 function renderAll() {
-  renderWeek();
-  renderCalendar();
-  renderLibrary();
+  safeRender(renderWeek, "week-list");
+  safeRender(renderCalendar, "cal-grid");
+  safeRender(renderLibrary, "library-list");
+  safeRender(renderBackupInfo, "auto-info");
 }
+
+function safeRender(fn, containerId) {
+  try {
+    fn();
+  } catch (err) {
+    console.error(err);
+    const box = document.getElementById(containerId);
+    if (box) {
+      box.innerHTML = `<div class="card empty">😕 Petit souci d'affichage.<br>
+        Tes données sont gardées. Ferme complètement l'appli et rouvre-la.<br><small>${escapeHtml(err.message)}</small></div>`;
+    }
+  }
+}
+
+function renderBackupInfo() {
+  const backup = readJson(BACKUP_KEY);
+  const info = document.getElementById("auto-info");
+  const btn = document.getElementById("restore-auto");
+  if (backup && backup.data) {
+    const [y, m, d] = backup.date.split("-").map(Number);
+    info.textContent = `Copie de secours automatique du ${new Date(y, m - 1, d).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} : `
+      + `${backup.data.sports.length} sport(s), ${backup.data.playlists.length} playlist(s).`;
+    btn.classList.remove("hidden");
+  } else {
+    info.textContent = "";
+    btn.classList.add("hidden");
+  }
+}
+
+document.getElementById("restore-auto").addEventListener("click", () => {
+  const backup = readJson(BACKUP_KEY);
+  if (!backup || !isV2(backup.data)) return;
+  if (confirm("Remplacer tes données actuelles par la copie de secours automatique ?")) {
+    data = backup.data;
+    save();
+    renderAll();
+    toast("Copie de secours restaurée ✔️");
+  }
+});
 
 function updateTodayLabel() {
   document.getElementById("today-label").textContent =
@@ -791,6 +855,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 updateTodayLabel();
+autoBackup();
 renderAll();
 
 // Permet à l'appli de s'installer et de marcher hors connexion
