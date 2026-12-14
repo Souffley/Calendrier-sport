@@ -190,8 +190,48 @@ function toast(message) {
 function normalizeUrl(url) {
   url = url.trim();
   if (!url) return "";
+  // Si on colle le texte de partage de Bilibili (« 【Titre】 https://b23.tv/... »), on garde seulement le lien
+  const found = url.match(/https?:\/\/[^\s]+/i);
+  if (found) return found[0];
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
   return url;
+}
+
+/* ---------- Ouvrir les vidéos directement dans l'application (Android) ---------- */
+
+const SETTINGS_KEY = "calendrier-sport-reglages";
+const settings = Object.assign({ openInApp: true }, readJson(SETTINGS_KEY) || {});
+function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+
+const IS_ANDROID = /android/i.test(navigator.userAgent);
+
+// Applications connues : pour chaque site, le nom du « paquet » Android de l'appli
+const VIDEO_APPS = [
+  { test: /(^|\.)bilibili\.tv$/i, package: "com.bstar.intl" },                  // Bilibili international
+  { test: /(^|\.)(bilibili\.com|b23\.tv)$/i, package: "tv.danmaku.bili" },       // Bilibili
+  { test: /(^|\.)(youtube\.com|youtu\.be)$/i, package: "com.google.android.youtube" },
+];
+
+// Transforme un lien internet en lien « intent » Android : le téléphone ouvre
+// directement l'appli, et si elle n'est pas installée, la page internet (browser_fallback_url).
+function appLink(url) {
+  if (!IS_ANDROID || !settings.openInApp) return null;
+  let u;
+  try { u = new URL(url); } catch (e) { return null; }
+  const app = VIDEO_APPS.find(a => a.test.test(u.hostname));
+  if (!app) return null;
+  const fallback = ";S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+
+  // Bilibili : on vise directement la vidéo dans l'appli (bilibili://video/BV...)
+  if (app.package === "tv.danmaku.bili") {
+    const m = u.pathname.match(/\/video\/(BV[0-9A-Za-z]{10}|av(\d+))/i);
+    if (m) {
+      const id = m[2] || m[1];
+      return `intent://video/${id}#Intent;scheme=bilibili;package=${app.package}${fallback}`;
+    }
+  }
+  // Sinon (liens courts b23.tv, YouTube…) : on donne le lien internet à l'appli
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=${app.package}${fallback}`;
 }
 
 function metaText(info) {
@@ -200,7 +240,9 @@ function metaText(info) {
 
 function videoButton(url, small) {
   if (!url) return "";
-  return `<a class="btn ${small ? "tiny" : "small"}" href="${escapeHtml(url)}" target="_blank" rel="noopener">▶️${small ? "" : " Vidéo"}</a>`;
+  const intent = appLink(url);
+  const target = intent ? "" : ` target="_blank" rel="noopener"`;
+  return `<a class="btn ${small ? "tiny" : "small"}" href="${escapeHtml(intent || url)}"${target}>▶️${small ? "" : " Vidéo"}</a>`;
 }
 
 const CHEERS = ["Bravo ! 🎉", "Bien joué ! 💙", "Trop fière de toi ! ✨", "Séance validée ! 💪", "Yes ! 🌟"];
@@ -536,7 +578,9 @@ function renderLibrary() {
         <div class="entry-name">${escapeHtml(s.name)}</div>
         <div class="entry-meta">
           ${escapeHtml(metaText(s))}${metaText(s) ? " · " : ""}${s.url
-            ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">voir la vidéo</a>`
+            ? (appLink(s.url)
+              ? `<a href="${escapeHtml(appLink(s.url))}">voir la vidéo</a>`
+              : `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">voir la vidéo</a>`)
             : "sans vidéo"}
         </div>
       </div>
@@ -811,6 +855,15 @@ function safeRender(fn, containerId) {
     }
   }
 }
+
+const openInAppBox = document.getElementById("open-in-app");
+openInAppBox.checked = settings.openInApp;
+openInAppBox.addEventListener("change", () => {
+  settings.openInApp = openInAppBox.checked;
+  saveSettings();
+  renderAll();
+  toast(settings.openInApp ? "Les vidéos s'ouvriront dans l'appli" : "Les vidéos s'ouvriront dans le navigateur");
+});
 
 function renderBackupInfo() {
   const backup = readJson(BACKUP_KEY);

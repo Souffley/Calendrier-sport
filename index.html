@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <header class="top">
@@ -73,6 +73,15 @@
       <div id="library-list" class="cards"></div>
 
       <div class="card backup">
+        <h3>⚙️ Réglages</h3>
+        <label class="switch-row">
+          <input type="checkbox" id="open-in-app">
+          <span>Ouvrir les vidéos directement dans l'application (Bilibili, YouTube)</span>
+        </label>
+        <p class="hint">Si une vidéo ne s'ouvre plus, décoche cette case : elle s'ouvrira dans le navigateur comme avant.</p>
+      </div>
+
+      <div class="card backup">
         <h3>💾 Sauvegarde</h3>
         <p class="hint">Tes données sont gardées sur ce téléphone. Fais une sauvegarde de temps en temps (utile si tu changes de téléphone).</p>
         <div class="row">
@@ -84,7 +93,7 @@
           <button id="restore-auto" class="btn small ghost">Restaurer la copie de secours</button>
         </div>
         <p id="auto-info" class="hint"></p>
-        <p class="hint version">Version de l'appli : 5</p>
+        <p class="hint version">Version de l'appli : 6</p>
       </div>
     </section>
   </main>
@@ -106,7 +115,7 @@
       </label>
 
       <label>Lien de la vidéo <span class="optional">(facultatif)</span>
-        <input name="url" type="text" inputmode="url" autocapitalize="off" placeholder="https://www.youtube.com/...">
+        <input name="url" type="text" inputmode="url" autocapitalize="off" placeholder="Colle ici le lien (Bilibili, YouTube…)">
       </label>
 
       <label>Durée en minutes <span class="optional">(facultatif)</span>
@@ -165,7 +174,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="icons.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="icons.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
